@@ -32,6 +32,7 @@ class SurfCollideDiffuse : public SurfCollide {
   SurfCollideDiffuse(class SPARTA *sparta) : SurfCollide(sparta) {} // needed Kokkos
   virtual ~SurfCollideDiffuse();
   virtual void init();
+  virtual void dynamic();
   Particle::OnePart *collide(Particle::OnePart *&, double &,
                              int, double *, int, int &);
   void wrapper(Particle::OnePart *, double *, int *, double*);
@@ -43,7 +44,11 @@ class SurfCollideDiffuse : public SurfCollide {
   double wx,wy,wz;           // angular velocity of surface
   double px,py,pz;           // point to rotate surface around
   int tflag,rflag;           // flags for translation and rotation
-  int trflag;                // 1 if either tflag or rflag is set
+  int pflag;                 // 1 if per-surf custom velocity is set
+  int trflag;                // 1 if any of tflag,rflag,pflag is set
+
+  int vindex_custom;         // index of per-surf custom velocity attribute
+  double **v_persurf;        // ptr to local+ghost per-surf vx,vy,vz array
 
   Surf::Line *lines;
   Surf::Tri *tris;

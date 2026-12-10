@@ -34,6 +34,7 @@
 using namespace SPARTA_NS;
 using namespace MathConst;
 
+enum{INT,DOUBLE};                                 // several files
 enum{NUMERIC,CUSTOM,VARIABLE,VAREQUAL,VARSURF};   // surf_collide classes
 
 /* ---------------------------------------------------------------------- */
@@ -51,7 +52,7 @@ SurfCollideDiffuse::SurfCollideDiffuse(SPARTA *sparta, int narg, char **arg) :
 
   // optional args
 
-  tflag = rflag = 0;
+  tflag = rflag = pflag = 0;
 
   int iarg = 4;
   while (iarg < narg) {
@@ -92,11 +93,35 @@ SurfCollideDiffuse::SurfCollideDiffuse(SPARTA *sparta, int narg, char **arg) :
 
       iarg += 7;
 
+    } else if (strcmp(arg[iarg],"translate/custom") == 0) {
+      if (iarg+2 > narg)
+        error->all(FLERR,"Illegal surf_collide diffuse command");
+      pflag = 1;
+      dynamicflag = 1;   // owned values may be updated by an outside
+                         // source (e.g. fix AERO_S) after every coupling
+                         // step, so dynamic() must run every timestep to
+                         // re-spread them to the local+ghost copy used
+                         // by collide()/diffuse()
+
+      // per-surf custom attribute holding vx,vy,vz for each surf element
+      // create it (3-column double array) if it doesn't exist yet, e.g.
+      //   before it has been populated by an external coupled solver
+
+      vindex_custom = surf->find_custom(arg[iarg+1]);
+      if (vindex_custom < 0)
+        vindex_custom = surf->add_custom(arg[iarg+1],DOUBLE,3);
+      else if (surf->etype[vindex_custom] != DOUBLE ||
+               surf->esize[vindex_custom] != 3)
+        error->all(FLERR,"Surf_collide diffuse translate/custom attribute "
+                   "must be a per-surf 3-column float array");
+      iarg += 2;
+
     } else error->all(FLERR,"Illegal surf_collide diffuse command");
   }
 
-  if (tflag && rflag) error->all(FLERR,"Illegal surf_collide diffuse command");
-  if (tflag || rflag) trflag = 1;
+  if (tflag + rflag + pflag > 1)
+    error->all(FLERR,"Illegal surf_collide diffuse command");
+  if (tflag || rflag || pflag) trflag = 1;
   else trflag = 0;
 
   vstream[0] = vstream[1] = vstream[2] = 0.0;
@@ -123,6 +148,27 @@ void SurfCollideDiffuse::init()
 {
   SurfCollide::init();
   check_tsurf();
+}
+
+/* ----------------------------------------------------------------------
+   recalculate dynamic Tsurf and/or per-surf custom velocity values
+   called once by Update::setup() and every step by Update::run()
+   whenever any surf_collide model has dynamicflag set
+------------------------------------------------------------------------- */
+
+void SurfCollideDiffuse::dynamic()
+{
+  SurfCollide::dynamic();
+
+  // per-surf custom velocity (translate/custom)
+  // ensure access to current owned values, e.g. as written by fix AERO_S
+  // estatus == 0 means owned values are new/changed and not yet spread
+  //   to the local+ghost copy that collide() indexes by isurf
+
+  if (pflag) {
+    if (surf->estatus[vindex_custom] == 0) surf->spread_custom(vindex_custom);
+    v_persurf = surf->edarray_local[surf->ewhich[vindex_custom]];
+  }
 }
 
 /* ----------------------------------------------------------------------
@@ -162,7 +208,18 @@ collide(Particle::OnePart *&ip, double &,
 
   if (persurf_temperature) {
     tsurf = t_persurf[isurf];
+    if (tsurf <= 0.0) {
+      fprintf(stderr, "i:%d, tsurf:%f\n",isurf,tsurf);
+    }
     if (tsurf <= 0.0) error->one(FLERR,"Surf_collide tsurf <= 0.0");
+  }
+
+  // set translational velocity of isurf if per-surf custom vec is defined
+
+  if (pflag) {
+    vx = v_persurf[isurf][0];
+    vy = v_persurf[isurf][1];
+    vz = v_persurf[isurf][2];
   }
 
   // diffuse reflection for each particle
@@ -284,7 +341,7 @@ void SurfCollideDiffuse::diffuse(Particle::OnePart *p, double *norm)
           vperp = beta_un*vrm;
         }
 
-      } else {
+      } else if (rflag) {
         double *x = p->x;
         vxdelta = wy*(x[2]-pz) - wz*(x[1]-py);
         vydelta = wz*(x[0]-px) - wx*(x[2]-pz);
@@ -293,6 +350,13 @@ void SurfCollideDiffuse::diffuse(Particle::OnePart *p, double *norm)
         vxdelta -= dot*norm[0];
         vydelta -= dot*norm[1];
         vzdelta -= dot*norm[2];
+
+      // pflag: per-surf custom velocity, added in full onto the ordinary
+      // diffuse Maxwellian reflection - normal component is NOT removed
+      // and vperp is NOT re-biased (unlike the tflag/rflag cases above)
+
+      } else {
+        vxdelta = vx; vydelta = vy; vzdelta = vz;
       }
 
       v[0] = vperp*norm[0] + vtan1*tangent1[0] + vtan2*tangent2[0] + vxdelta;
