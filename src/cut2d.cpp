@@ -655,8 +655,26 @@ int Cut2d::weiler_build()
 
   // error check that every singlet point is on cell border
 
-  for (i = 0; i < npt; i++)
-    if (points[i].type != TWO && ptflag(points[i].x) != BORDER) return 3;
+  // for (i = 0; i < npt; i++) 
+  //   if (points[i].type != TWO && ptflag(points[i].x) != BORDER) return 3;
+
+  for (i = 0; i < npt; i++) {
+    if (points[i].type != TWO &&
+      ptflag(points[i].x) != BORDER) {
+
+      fprintf(stderr, "WEILER ERROR:\n");
+      fprintf(stderr, "  point = %.16e %.16e\n",
+            points[i].x[0], points[i].x[1]);
+      fprintf(stderr, "  type  = %d\n", points[i].type);
+
+      // fprintf(stderr, "  cell lo = %.16e %.16e\n",
+      //       celllo[0], celllo[1]);
+      // fprintf(stderr, "  cell hi = %.16e %.16e\n",
+      //       cellhi[0], cellhi[1]);
+
+      return 3;
+    }
+  }
 
   // add 4 cell CORNER pts to points
   // only if corner pt is not already an ENTRY or EXIT pt
