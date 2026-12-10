@@ -1,0 +1,14 @@
+# build products
+src/Obj_*/
+*.o
+*.d
+*.a
+*.so
+src/spa_*
+src/style_*.h
+src/lmp_auto.h
+make_*.log
+# editor / OS junk
+.DS_Store
+._*
+*.bak_*
